@@ -1,0 +1,23 @@
+[
+  {
+    "model": "Regresión Lineal",
+    "rmse": 2.4057,
+    "mae": 1.2941,
+    "train_time": 0.7766,
+    "infer_time": 0.0149
+  },
+  {
+    "model": "Random Forest",
+    "rmse": 2.2746,
+    "mae": 1.1893,
+    "train_time": 686.6146,
+    "infer_time": 2.6
+  },
+  {
+    "model": "XGBoost",
+    "rmse": 2.2773,
+    "mae": 1.1947,
+    "train_time": 25.7308,
+    "infer_time": 0.9042
+  }
+]
