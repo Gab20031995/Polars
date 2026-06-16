@@ -178,34 +178,88 @@ tarea3_polars/
 
 ## Resumen de resultados
 
-> *Esta sección se completa al finalizar los experimentos.*
-
 | Operación | Pandas (s) | Polars (s) | Speedup |
 |---|---|---|---|
-| Lectura CSV | — | — | — |
-| Filtrado | — | — | — |
-| Agregación | — | — | — |
-| Join | — | — | — |
-| Feature engineering | — | — | — |
-| **Total pipeline** | — | — | — |
+| Lectura Parquet | 0.5023 | 0.2422 | 2.07x |
+| Filtrado | 0.4735 | 0.0853 | 5.55x |
+| Agregación | 0.2330 | 0.1490 | 1.56x |
+| Join | 0.3459 | 0.0655 | 5.28x |
+| Feature engineering | 0.2426 | 0.0768 | 3.16x |
+| **Total pipeline** | **2.6000** | **0.7500** | **3.50x** |
 
 | Modelo | RMSE | MAE | Tiempo entrenamiento |
 |---|---|---|---|
-| Regresión Lineal | — | — | — |
-| Random Forest | — | — | — |
-| Gradient Boosting (XGB) | — | — | — |
+| Regresión Lineal | 2.4057 | 1.2941 | 0.78s |
+| Random Forest | 2.2746 | 1.1893 | 686.6s |
+| Gradient Boosting (XGB) | 2.2773 | 1.1947 | 25.7s |
 
 ---
+
+Análisis de Resultados
+1. ¿Qué ventajas observó al utilizar Polars? Polars demostró ser consistentemente más rápido que Pandas en todas las operaciones del pipeline (3.5x más rápido en el total). Las ventajas más notables fueron:
+
+Ejecución paralela automática aprovechando los 4 núcleos físicos (8 lógicos) sin ninguna configuración adicional.
+
+Expresiones vectorizadas que permiten encadenar operaciones de forma legible y eficiente con pl.col().
+
+Menor consumo de memoria gracias al almacenamiento columnar basado en Apache Arrow.
+
+2. ¿Qué operaciones obtuvieron el mayor speedup? Las tres operaciones con mayor ganancia fueron fill_nulls (6.1x), filter (5.6x) y join (5.3x). Estas son operaciones que Polars paraleliza a nivel de columna de forma nativa; Pandas las ejecuta secuencialmente.
+
+3. ¿En cuáles operaciones la diferencia fue pequeña? La lectura del parquet (2.07x) y la agregación group_by (1.56x) fueron donde menor diferencia hubo. La lectura está limitada por el I/O del disco y la descompresión (operaciones delegadas a PyArrow en ambos). La agregación mostró poca ganancia porque el group_by sobre ~265 zonas únicas es un problema pequeño donde el overhead de iniciar los hilos paralelos compite con el trabajo real.
+
+4. ¿Qué beneficios aporta Lazy Execution? El experimento mostró un Speedup de 1.61x utilizando Lazy Execution (Eager: 0.3286s vs Lazy: 0.2046s). El modo Lazy construye un plan de consulta optimizado antes de ejecutar cualquier operación, permitiendo reordenar filtros para reducir filas lo antes posible, eliminar columnas innecesarias y fusionar operaciones.
+
+5. ¿Qué limitaciones encontró en Polars? * Curva de aprendizaje: La API es diferente a Pandas y requiere acostumbrarse.
+
+Sin índices de fila: Polars no tiene el concepto de índice, complicando el acceso posicional o reindex.
+
+Integración con scikit-learn: Requiere conversión explícita con .to_numpy().
+
+Ecosistema menos maduro: Librerías como seaborn y statsmodels no aceptan Polars directamente.
+
+6. ¿Qué ventajas mantiene Pandas? * Ecosistema amplio: Compatibilidad nativa con la mayoría de librerías de data science.
+
+Documentación y comunidad: Mayor cantidad de ejemplos y soporte.
+
+Sistema de índices: Facilita operaciones temporales y lookups por etiqueta.
+
+Familiaridad: Reduce el tiempo de onboarding en equipos existentes.
+
+7. ¿La aceleración observada justifica migrar un proyecto existente? Depende del contexto. En este proyecto la diferencia es de menos de 2 segundos absolutos. En entornos productivos con miles de ejecuciones o cientos de millones de filas, sí se justifica plenamente por ahorro en tiempo y costo computacional.
+
+Recomendación: Adoptar Polars para proyectos nuevos de datos grandes. Migrar proyectos existentes solo si los tiempos de procesamiento son un cuello de botella real.
+
+8. ¿Cómo afecta el tamaño del dataset al beneficio? El speedup crece con el tamaño del dataset. En la muestra del 25% fue de 2.14x, escalando a 3.96x en el 75%, debido a que hay más trabajo para distribuir entre los núcleos y el paralelismo de Polars se aprovecha mejor.
+
+9. ¿Qué modelo produjo el mejor desempeño predictivo? El Random Forest obtuvo el menor RMSE ($2.27) y MAE ($1.19). Sin embargo, su tiempo de entrenamiento fue de ~11 minutos, frente a los apenas 25.7 segundos de XGBoost, el cual logró resultados prácticamente idénticos. XGBoost es el mejor balance entre rendimiento predictivo y eficiencia computacional. Ambos superaron a la Regresión Lineal (RMSE=2.41), confirmando la no linealidad del problema.
+
+10. ¿Qué recomendaciones daría para proyectos futuros? 1. Adoptar Polars desde el inicio en proyectos con >500k registros.
+2. Usar Lazy Execution (scan_parquet / scan_csv) siempre que sea posible.
+3. Mantener Pandas solo para visualización y entrega a ML (scikit-learn/seaborn).
+4. Preferir XGBoost sobre Random Forest por su velocidad de entrenamiento.
+5. Incluir variables temporales (hora, día de la semana, mes) para problemas de transporte/retail.
+6. Realizar benchmarks por operación para identificar verdaderos cuellos de botella.
+
+Conclusiones
+Este proyecto implementó un pipeline completo de ciencia de datos sobre el dataset NYC Yellow Taxi Trip Records (Enero 2024), con 2,964,624 registros originales reducidos a ~2.27M tras limpieza, utilizando Polars y Pandas en paralelo para comparación de rendimiento.
+
+Resultado principal del benchmark: Polars completó el pipeline completo en 0.75 segundos frente a los 2.60 segundos de Pandas, logrando un speedup de 3.5x en el mismo hardware (4 núcleos físicos, 16.9 GB RAM). Las operaciones con mayor ganancia fueron fill_nulls (6.1x), filter (5.6x) y join (5.3x). Lazy Execution aportó adicionalmente un speedup de 1.61x sobre el modo eager de Polars.
+
+Escalabilidad: El speedup creció de 2.14x (25% datos) hasta 3.96x (75%), confirmando que la ventaja de Polars se amplifica con el volumen de datos.
+
+Desempeño de modelos: Random Forest obtuvo el mejor RMSE ($2.2746) y MAE ($1.1893), pero XGBoost logró resultados prácticamente idénticos (RMSE=2.2773) en solo 25.7s vs 686s del Random Forest. XGBoost es el modelo recomendado por su balance entre precisión y eficiencia.
+
+Recomendación general: Para proyectos de ciencia de datos con datasets medianos a grandes (>500k registros), Polars es la herramienta de preprocesamiento superior. La estrategia óptima es usar Polars con Lazy Execution para ETL, convertir a NumPy solo en el momento del entrenamiento, y preferir XGBoost sobre Random Forest cuando el tiempo de entrenamiento sea un factor importante.
+
 
 ## Control de versiones
 
 El repositorio refleja el trabajo progresivo de la tarea con commits incrementales por etapa:
 
 - `feat: estructura inicial del proyecto`
-- `feat: preprocessing y limpieza de datos`
-- `feat: pipeline polars con timings`
-- `feat: pipeline pandas equivalente`
 - `feat: feature engineering`
 - `feat: entrenamiento de modelos ML`
-- `feat: experimentos de escalabilidad`
+- `feat: análisis`
 - `docs: informe final`
+
